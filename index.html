@@ -134,6 +134,7 @@
   .tabbar a.active{color:var(--cyan);}
   .eta{margin-top:8px;text-align:center;font-family:'Martian Mono',monospace;font-size:10px;color:var(--ink-dim);}
   .eta:empty{display:none;}
+  .eta.dip{color:var(--cyan,#4dd);}
 
   .view-title{margin:0 0 4px;font-size:15px;font-weight:600;}
   .note{margin:8px 0 0;font-size:11px;line-height:1.5;color:var(--ink-dim);}
@@ -240,7 +241,11 @@
 
   <div class="total">
     <div class="amount" id="totalAmount">€0.00</div>
-    <div class="label">To Invest</div>
+    <div class="label">Profit Pot</div>
+    <div class="eta" id="holeInfo"></div>
+    <div class="eta" id="cashInfo"></div>
+    <div class="eta dip" id="dipNote"></div>
+    <button class="invest-cancel" type="button" id="settleCashBtn" style="display:none;margin-top:6px;">Settle Cash</button>
   </div>
 
   <div class="portfolio">
@@ -527,6 +532,8 @@ const statsWarn = document.getElementById('statsWarn');
 
 let pendingInvestAmount = 0; // whole euros, display only: the server recomputes the total
 let pendingRemainderC = 0;
+let poolC = 0, holeC = 0, cashC = 0; // profit pot, hole (invested + expenses - profit), non-profit cash
+let lastPriceEur = null, avgCostEur = null, dipMode = false;
 const INVEST_BTN_DEFAULT = 'Mark As Invested (Monster Buy)';
 
 function mondayOf(d){
@@ -603,6 +610,9 @@ function renderSharePrice(costOfSharedBuys, sharesHeld, buysWithoutShares){
   fetchSharePriceEUR().then(result => {
     const ok = result.eur != null;
     const value = ok && sharesHeld > 0 ? sharesHeld * result.eur : null;
+    lastPriceEur = ok ? result.eur : null;
+    avgCostEur = sharesHeld > 0 ? costOfSharedBuys / sharesHeld : null;
+    updateInvestUI();
     sharePriceStat.textContent = ok ? fmt(result.eur) : '–';
     sharePriceDebug.textContent = ok ? (PRICE_FALLBACK_LABEL[result.source] || '') : (result.error || '');
     portfolioValueStat.textContent = value != null ? fmt(value) : '–';
@@ -711,42 +721,59 @@ async function loadAndRender(){
   setStatus('Synced ' + fmtTime(new Date()));
 }
 
-// Pace of the last 14 days (profit, deposit, expense; carry and seed are not effort).
-function renderEta(totalC){
+// Days until the hole closes at the profit pace of the last 14 days.
+function renderEta(){
   const eta = document.getElementById('eta');
   const since = Date.now() - 14 * 86400000;
-  const paceC = rows.filter(r => ['profit', 'deposit', 'expense'].includes(r.source) && new Date(r.created_at) >= since)
-    .reduce((s, r) => s + toC(r.value), 0);
-  if(totalC >= 100 || paceC <= 0){ eta.textContent = ''; return; }
-  const days = Math.ceil((100 - totalC) / (paceC / 14));
-  eta.textContent = `At The Current Pace You Reach €1 In ${days} ${days === 1 ? 'Day' : 'Days'}`;
+  const paceC = rows.filter(r => r.source === 'profit' && new Date(r.created_at) >= since).reduce((s, r) => s + toC(r.value), 0);
+  if(holeC <= 0 || paceC <= 0){ eta.textContent = ''; return; }
+  const days = Math.ceil(holeC / (paceC / 14));
+  eta.textContent = `At The Current Pace The Hole Closes In ~${days} Days`;
+}
+
+const PROFIT_POOL = r => r.invested_at == null && !r.settled_at && !r.is_cash && (r.source === 'profit' || r.source === 'carry');
+
+function updateInvestUI(){
+  // eligible cents: a dip buys the whole cycle profit, otherwise only what exceeds the hole
+  dipMode = lastPriceEur != null && avgCostEur != null && lastPriceEur < avgCostEur;
+  const elig = dipMode ? poolC : Math.min(poolC, Math.max(0, -holeC));
+  pendingInvestAmount = Math.max(0, Math.floor(elig / 100));
+  pendingRemainderC = poolC - pendingInvestAmount * 100;
+  document.getElementById('dipNote').textContent = dipMode && poolC >= 100
+    ? `Price ${fmt(lastPriceEur)} Is Below Avg Cost ${fmt(avgCostEur)}: Dip Buy Of ${fmt(pendingInvestAmount)} Allowed` : '';
+  if(pendingInvestAmount >= 1){
+    investBtn.disabled = false;
+    investBtn.textContent = dipMode ? 'Mark As Invested (Dip Buy)' : INVEST_BTN_DEFAULT;
+  } else if(holeC >= 0 && poolC > 0){
+    investBtn.disabled = false;
+    investBtn.textContent = 'Close Cycle (No Buy)';
+  } else {
+    investBtn.disabled = true;
+    investBtn.textContent = poolC >= 100 ? 'Profit Waits For The Hole' : `Need ${fmtC(100 - poolC)} More Profit`;
+  }
 }
 
 function renderHome(){
-  const pending = rows.filter(r => r.invested_at == null);
-  // pending includes expenses (negative value), so they subtract
-  const totalC = pending.reduce((s, e) => s + toC(e.value), 0);
+  const pending = rows.filter(r => r.invested_at == null && !r.settled_at);
   const investedSum = buys.reduce((s, r) => s + Number(r.amount), 0);
+  const sumBy = f => rows.filter(f).reduce((s, r) => s + toC(r.value), 0);
+  poolC = sumBy(PROFIT_POOL);
+  cashC = sumBy(r => r.invested_at == null && !r.settled_at && r.is_cash);
+  holeC = Math.round(investedSum * 100) - sumBy(r => r.source === 'expense') - sumBy(r => r.source === 'profit' || r.source === 'seed_profit');
   const sharedBuys = buys.filter(r => r.shares != null && Number(r.shares) > 0);
   const sharesHeld = sharedBuys.reduce((s, r) => s + Number(r.shares), 0);
   const costOfSharedBuys = sharedBuys.reduce((s, r) => s + Number(r.amount), 0);
 
-  // a negative total never buys: it simply rolls into the next cycle
-  pendingInvestAmount = Math.max(0, Math.floor(totalC / 100));
-  pendingRemainderC = totalC - pendingInvestAmount * 100;
-  totalAmount.textContent = fmtC(totalC);
-  totalAmount.classList.toggle('neg', totalC < 0);
+  totalAmount.textContent = fmtC(poolC);
+  totalAmount.classList.remove('neg');
+  document.getElementById('holeInfo').textContent = holeC > 0 ? `Hole To Refill: ${fmtC(holeC)}` : 'No Hole: Profit Above It Is Invested';
+  document.getElementById('cashInfo').textContent = cashC > 0 ? `Cash Not Invested: ${fmtC(cashC)}` : '';
+  document.getElementById('settleCashBtn').style.display = cashC > 0 ? 'inline-block' : 'none';
   investedTotal.textContent = fmt(investedSum);
   sharesHeldStat.textContent = sharesHeld > 0 ? fmtShares(sharesHeld) : '0';
+  avgCostEur = sharesHeld > 0 ? costOfSharedBuys / sharesHeld : null;
   renderSharePrice(costOfSharedBuys, sharesHeld, buys.length - sharedBuys.length);
-
-  if(pendingInvestAmount < 1){
-    investBtn.disabled = true;
-    investBtn.textContent = `Need ${fmtC(100 - totalC)} More To Invest`;
-  } else {
-    investBtn.disabled = false;
-    investBtn.textContent = INVEST_BTN_DEFAULT;
-  }
+  updateInvestUI();
 
   const { start, end } = getPeriodBounds(buys);
   renderPeriodRange(start, end);
@@ -757,7 +784,7 @@ function renderHome(){
   renderBottleLog(newest);
   renderInvestLog([...buys].sort((a, b) => new Date(b.invested_at) - new Date(a.invested_at)));
 
-  renderEta(totalC);
+  renderEta();
 }
 
 // ---------- log rendering ----------
@@ -957,7 +984,22 @@ function renderInvestLog(buys){
 
 // ---------- mark as invested ----------
 
-investBtn.onclick = () => {
+document.getElementById('settleCashBtn').onclick = () => askConfirm('Settle Cash?',
+  `<b>${fmtC(cashC)}</b> Of Non-Profit Cash Is Marked As Handed Back Or Spent. It Is Not Invested.`, 'Settle', false, async () => {
+    const { error } = await supabase.rpc('settle_cash');
+    if(error) setStatus('Settle Failed: ' + error.message, true);
+    await loadAndRender();
+  });
+
+investBtn.onclick = async () => {
+  if(pendingInvestAmount < 1){
+    askConfirm('Close Cycle?', `No Buy: ${fmtC(poolC)} Of Profit Goes Into The Hole (${fmtC(holeC)}).`, 'Close Cycle', false, async () => {
+      const { error } = await supabase.rpc('close_cycle', { p_dip: false, p_share_price: null, p_shares: null });
+      if(error) setStatus('Close Failed: ' + error.message, true);
+      await loadAndRender();
+    });
+    return;
+  }
   investAmount.textContent = fmt(pendingInvestAmount);
   if(pendingRemainderC > 0){
     carryNote.textContent = `${fmtC(pendingRemainderC)} Carries To Next Cycle`;
@@ -987,7 +1029,7 @@ investConfirm.onclick = async () => {
     setStatus('Price And Shares Must Be Above Zero', true); return;
   }
   investConfirm.disabled = true;
-  const { error } = await supabase.rpc('mark_invested', { p_share_price: price, p_shares: shares });
+  const { error } = await supabase.rpc('close_cycle', { p_dip: dipMode, p_share_price: price, p_shares: shares });
   investConfirm.disabled = false;
   if(error){
     await loadAndRender();
@@ -1067,16 +1109,16 @@ function renderHistory(){
   const list = historyRows();
   const page = list.slice(0, hist.shown);
   const buyAt = new Map(buys.map(b => [new Date(b.invested_at).getTime(), b]));
-  const pendingC = sumC(rows.filter(r => r.invested_at == null));
+  const pendingC = sumC(rows.filter(r => r.invested_at == null && !r.settled_at));
 
   let html = `<h2 class="view-title">History</h2><div class="hist-bar"><span class="note">${list.length} ${list.length === 1 ? 'Row' : 'Rows'}</span><button class="link-btn" type="button" id="exportCsv">Export CSV</button></div>`
     + `<div class="chips">${FILTERS.map(([k, l]) => `<button class="chip${hist.filter === k ? ' active' : ''}" type="button" data-filter="${k}">${l}</button>`).join('')}</div>`;
   let last = null;
   for(const r of page){
-    const key = r.invested_at ?? 'pending';
+    const key = r.invested_at ?? (r.settled_at ? 'settled' : 'pending');
     if(key !== last){
       last = key;
-      if(!r.invested_at) html += `<div class="hist-head"><span>Pending</span><b>${fmtC(pendingC)}</b></div>`;
+      if(!r.invested_at) html += r.settled_at ? `<div class="hist-head"><span>Settled, Not Invested</span><b></b></div>` : `<div class="hist-head"><span>Pending</span><b>${fmtC(pendingC)}</b></div>`;
       else {
         const d = new Date(r.invested_at), b = buyAt.get(d.getTime());
         html += `<div class="hist-head"><span>${dmyFull(d)} ${fmtTime(d)} · Buy</span><b>${b ? fmt(Number(b.amount)) : 'No Buy Record'}</b></div>`;

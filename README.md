@@ -8,6 +8,24 @@ up the cash and, once there is at least €1, records a stock buy. A progress
 bar tracks a 14-day cycle anchored on the date of the last buy. Single user,
 one Supabase project, no build step.
 
+## Profit only (from 21 Dec 2026)
+
+Only real profit is bought. Money invested in the past that was not profit,
+plus expenses, is a **hole**: `H = sum(buys) + expenses - (profit + seed_profit)`,
+all time, in cents. Home shows it. At each cycle, `close_cycle(p_dip, price, shares)`:
+
+- **hole open, no dip:** the cycle's profit is absorbed (`settled_at`), no buy;
+- **price below average cost (dip):** buys the cycle's pending profit, floor, at least
+  €1, the hole does not change (the buy adds the same to buys and to profit);
+- **hole closed (H < 0):** buys what exceeds it, whole euros, cents carry.
+
+`deposit`, `seed_deposit` and the old mixed carry are `is_cash`: never bought, shown as
+"Cash Not Invested", cleared by `settle_cash()` ("Settle Cash"). Expenses are settled on
+insert and only count in the hole. The dip check compares the `mnst-price` EUR price
+with the average cost of the buys that have shares, when the app is open. No push
+notification: Home shows a dip note. SQL: `supabase/migrations/20261221110000_profit_only.sql`.
+The older sections below describe the previous rule (`mark_invested`, replaced).
+
 ## Whole euros
 
 You buy in whole euros, so a buy always floors the total. "Mark As Invested"
