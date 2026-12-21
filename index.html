@@ -243,9 +243,7 @@
     <div class="amount" id="totalAmount">€0.00</div>
     <div class="label">Profit Pot</div>
     <div class="eta" id="holeInfo"></div>
-    <div class="eta" id="cashInfo"></div>
     <div class="eta dip" id="dipNote"></div>
-    <button class="invest-cancel" type="button" id="settleCashBtn" style="display:none;margin-top:6px;">Settle Cash</button>
   </div>
 
   <div class="portfolio">
@@ -532,7 +530,7 @@ const statsWarn = document.getElementById('statsWarn');
 
 let pendingInvestAmount = 0; // whole euros, display only: the server recomputes the total
 let pendingRemainderC = 0;
-let poolC = 0, holeC = 0, cashC = 0; // profit pot, hole (invested + expenses - profit), non-profit cash
+let poolC = 0, holeC = 0; // profit pot, hole (invested + expenses - profit)
 let lastPriceEur = null, avgCostEur = null, dipMode = false;
 const INVEST_BTN_DEFAULT = 'Mark As Invested (Monster Buy)';
 
@@ -758,7 +756,6 @@ function renderHome(){
   const investedSum = buys.reduce((s, r) => s + Number(r.amount), 0);
   const sumBy = f => rows.filter(f).reduce((s, r) => s + toC(r.value), 0);
   poolC = sumBy(PROFIT_POOL);
-  cashC = sumBy(r => r.invested_at == null && !r.settled_at && r.is_cash);
   holeC = Math.round(investedSum * 100) - sumBy(r => r.source === 'expense') - sumBy(r => r.source === 'profit' || r.source === 'seed_profit');
   const sharedBuys = buys.filter(r => r.shares != null && Number(r.shares) > 0);
   const sharesHeld = sharedBuys.reduce((s, r) => s + Number(r.shares), 0);
@@ -767,8 +764,6 @@ function renderHome(){
   totalAmount.textContent = fmtC(poolC);
   totalAmount.classList.remove('neg');
   document.getElementById('holeInfo').textContent = holeC > 0 ? `Hole To Refill: ${fmtC(holeC)}` : 'No Hole: Profit Above It Is Invested';
-  document.getElementById('cashInfo').textContent = cashC > 0 ? `Cash Not Invested: ${fmtC(cashC)}` : '';
-  document.getElementById('settleCashBtn').style.display = cashC > 0 ? 'inline-block' : 'none';
   investedTotal.textContent = fmt(investedSum);
   sharesHeldStat.textContent = sharesHeld > 0 ? fmtShares(sharesHeld) : '0';
   avgCostEur = sharesHeld > 0 ? costOfSharedBuys / sharesHeld : null;
@@ -983,13 +978,6 @@ function renderInvestLog(buys){
 }
 
 // ---------- mark as invested ----------
-
-document.getElementById('settleCashBtn').onclick = () => askConfirm('Settle Cash?',
-  `<b>${fmtC(cashC)}</b> Of Non-Profit Cash Is Marked As Handed Back Or Spent. It Is Not Invested.`, 'Settle', false, async () => {
-    const { error } = await supabase.rpc('settle_cash');
-    if(error) setStatus('Settle Failed: ' + error.message, true);
-    await loadAndRender();
-  });
 
 investBtn.onclick = async () => {
   if(pendingInvestAmount < 1){

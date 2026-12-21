@@ -19,9 +19,9 @@ all time, in cents. Home shows it. At each cycle, `close_cycle(p_dip, price, sha
   €1, the hole does not change (the buy adds the same to buys and to profit);
 - **hole closed (H < 0):** buys what exceeds it, whole euros, cents carry.
 
-`deposit`, `seed_deposit` and the old mixed carry are `is_cash`: never bought, shown as
-"Cash Not Invested", cleared by `settle_cash()` ("Settle Cash"). Expenses are settled on
-insert and only count in the hole. The dip check compares the `mnst-price` EUR price
+`deposit`, `seed_deposit` and the old mixed carry are `is_cash`: never bought, settled on
+insert (`settled_at`), kept only in History and Stats, not on Home. Expenses are settled on
+insert too and only count in the hole. The dip check compares the `mnst-price` EUR price
 with the average cost of the buys that have shares, when the app is open. No push
 notification: Home shows a dip note. SQL: `supabase/migrations/20261221110000_profit_only.sql`.
 The older sections below describe the previous rule (`mark_invested`, replaced).

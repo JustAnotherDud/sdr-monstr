@@ -82,3 +82,7 @@ revoke all on function public.close_cycle(boolean, numeric, numeric) from public
 revoke all on function public.settle_cash() from public, anon;
 grant execute on function public.close_cycle(boolean, numeric, numeric) to authenticated;
 grant execute on function public.settle_cash() to authenticated;
+
+-- Follow-up (21 Dec 2026): non-profit cash is hidden from Home. Deposit rows are settled on
+-- insert, open cash was settled, settle_cash() dropped. Trigger bottle_log_set_flags updated
+-- (deposit / seed_deposit settle on insert; a row edited back to profit re-opens).
