@@ -547,7 +547,8 @@ function getPeriodBounds(investmentRows){
   const lastInvested = investmentRows.map(r => r.invested_at).sort().pop();
   const anchor = lastInvested ? new Date(lastInvested) : mondayOf(now);
   anchor.setHours(0,0,0,0);
-  const elapsedDays = Math.max(0, Math.floor((now - anchor) / 86400000));
+  // round, not floor: both are local midnights and a DST change makes one day 23h
+  const elapsedDays = Math.max(0, Math.round((now - anchor) / 86400000));
   const cycles = Math.floor(elapsedDays / PERIOD_DAYS);
   const start = addDays(anchor, cycles * PERIOD_DAYS);
   const end = addDays(start, PERIOD_DAYS - 1);
@@ -736,18 +737,25 @@ function updateInvestUI(){
   dipMode = lastPriceEur != null && avgCostEur != null && lastPriceEur < avgCostEur;
   const elig = dipMode ? poolC : Math.min(poolC, Math.max(0, -holeC));
   pendingInvestAmount = Math.max(0, Math.floor(elig / 100));
-  pendingRemainderC = poolC - pendingInvestAmount * 100;
+  pendingRemainderC = Math.max(0, elig - pendingInvestAmount * 100);
+  // kept here so an open form always shows what Confirm will record
+  investAmount.textContent = fmt(pendingInvestAmount);
+  carryNote.textContent = `${fmtC(pendingRemainderC)} Carries To Next Cycle`;
+  carryNote.style.display = pendingRemainderC > 0 ? 'block' : 'none';
+  if(investForm.style.display === 'block' && pendingInvestAmount < 1) closeInvestForm();
   document.getElementById('dipNote').textContent = dipMode && poolC >= 100
     ? `Price ${fmt(lastPriceEur)} Is Below Avg Cost ${fmt(avgCostEur)}: Dip Buy Of ${fmt(pendingInvestAmount)} Allowed` : '';
   if(pendingInvestAmount >= 1){
     investBtn.disabled = false;
     investBtn.textContent = dipMode ? 'Mark As Invested (Dip Buy)' : INVEST_BTN_DEFAULT;
   } else if(holeC >= 0 && poolC > 0){
-    investBtn.disabled = false;
-    investBtn.textContent = 'Close Cycle (No Buy)';
+    // closing absorbs the pot for good: not while a dip could apply or has cents waiting
+    const unknown = avgCostEur != null && lastPriceEur == null;
+    investBtn.disabled = unknown || dipMode;
+    investBtn.textContent = unknown ? 'No Share Price, Cannot Close' : dipMode ? 'Dip: Cents Wait For €1' : 'Close Cycle (No Buy)';
   } else {
     investBtn.disabled = true;
-    investBtn.textContent = poolC >= 100 ? 'Profit Waits For The Hole' : `Need ${fmtC(100 - poolC)} More Profit`;
+    investBtn.textContent = `Need ${fmtC(100 - elig)} More Profit`; // hole closed, or nothing in the pot
   }
 }
 
@@ -988,13 +996,6 @@ investBtn.onclick = async () => {
     });
     return;
   }
-  investAmount.textContent = fmt(pendingInvestAmount);
-  if(pendingRemainderC > 0){
-    carryNote.textContent = `${fmtC(pendingRemainderC)} Carries To Next Cycle`;
-    carryNote.style.display = 'block';
-  } else {
-    carryNote.style.display = 'none';
-  }
   investForm.style.display = 'block';
   investBtn.style.display = 'none';
 };
@@ -1085,9 +1086,9 @@ const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new D
 const FILTERS = [['all', 'All'], ['profit', 'Profit'], ['deposit', 'Deposit'], ['seed_profit', 'Seed Profit'], ['seed_deposit', 'Seed Deposit'], ['carry', 'Carried Over'], ['expense', 'Expense']];
 const hist = { filter: 'all', shown: 50 };
 
-// pending first, then buys newest first; inside a group newest row first
+// pending first, then settled, then buys newest first; inside a group newest row first
 function historyRows(){
-  const t = r => r.invested_at ? new Date(r.invested_at).getTime() : Infinity;
+  const t = r => r.invested_at ? new Date(r.invested_at).getTime() : r.settled_at ? Number.MAX_VALUE : Infinity;
   return rows.filter(r => hist.filter === 'all' || r.source === hist.filter)
     .sort((a, b) => (t(b) - t(a)) || (new Date(b.created_at) - new Date(a.created_at)));
 }
@@ -1183,12 +1184,14 @@ function renderStats(){
     avg = (bottles / span).toFixed(1);
   }
 
-  // the pot over time: rows add, buys take their amount; ties put the buy first
-  const ev = rows.map(r => [new Date(r.created_at).getTime(), 1, toC(r.value)])
-    .concat(buys.map(b => [new Date(b.invested_at).getTime(), 0, -Math.round(Number(b.amount) * 100)]))
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // the pot over time: a profit or carry row adds when created and leaves when bought or
+  // settled; on equal times what leaves goes first
+  const ev = rows.filter(r => !r.is_cash && r.source !== 'expense').flatMap(r => {
+    const out = r.invested_at ?? r.settled_at, add = [new Date(r.created_at).getTime(), toC(r.value)];
+    return out ? [add, [new Date(out).getTime(), -toC(r.value)]] : [add];
+  }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let pot = 0; const potPts = [];
-  for(const [t, , c] of ev){ pot += c; potPts.push([t, pot / 100]); }
+  for(const [t, c] of ev){ pot += c; potPts.push([t, pot / 100]); }
   if(potPts.length) potPts.push([Date.now(), pot / 100]);
 
   el.innerHTML = `<h2 class="view-title">Stats</h2>`
@@ -1198,7 +1201,7 @@ function renderStats(){
     + `<div class="card"><h3>Bottles Per Week</h3>${barChart(weeks, labels, 'Bottles per week, last 12 weeks')}`
     + `${kv('Best Day', best ? `${best[1]} On ${dmyFull(parseDay(best[0]))}` : '–')}${kv('Average Per Day', avg === '–' ? avg : `${avg} Bottles`)}${kv('Total Bottles', String(bottles))}</div>`
     + `<div class="card"><h3>Pot Over Time</h3>${potPts.length ? lineChart([{ pts: potPts, cls: 'ln-cyan', step: true }], 'Pending pot over time') : '<div class="empty">No Data Yet.</div>'}`
-    + `<p class="note">What waits for the next buy. Each drop is a buy.</p></div>`;
+    + `<p class="note">Profit waiting for the next buy. Each drop is a buy or a closed cycle.</p></div>`;
 }
 
 // ---------- portfolio ----------

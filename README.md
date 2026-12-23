@@ -17,7 +17,12 @@ all time, in cents. Home shows it. At each cycle, `close_cycle(p_dip, price, sha
 - **hole open, no dip:** the cycle's profit is absorbed (`settled_at`), no buy;
 - **price below average cost (dip):** buys the cycle's pending profit, floor, at least
   €1, the hole does not change (the buy adds the same to buys and to profit);
-- **hole closed (H < 0):** buys what exceeds it, whole euros, cents carry.
+- **hole closed (H < 0):** buys what exceeds it, whole euros. Only the cents of the excess
+  carry: the rest of the pot refilled the hole.
+
+"Close Cycle (No Buy)" is off while the share price is unknown (and there are buys with
+shares to compare it with) and during a dip with under €1. "Undo Buy" leaves deposit and
+expense rows settled.
 
 `deposit`, `seed_deposit` and the old mixed carry are `is_cash`: never bought, settled on
 insert (`settled_at`), kept only in History and Stats, not on Home. Expenses are settled on
@@ -117,7 +122,8 @@ bar at the bottom, no build, charts are inline SVG. All data loads once
 - **Stats**: all-time totals by source; real profit (`profit` +
   `seed_profit` - expenses, with deposit, seed deposit and carry listed
   apart); bottles per week for 12 weeks; best day and average per day (days
-  since the first bottle); the pot over time (a rise per row, a drop per buy).
+  since the first bottle); the pot over time (a rise per profit row, a drop per buy or closed
+  cycle).
   Bottle counts only use `profit` and `deposit`.
 - **Portfolio**: a table of lots with gain against today's price, average
   cost against price today, invested against value, and a 12 month
