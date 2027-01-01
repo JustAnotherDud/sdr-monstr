@@ -111,7 +111,8 @@ Hash routing (`#/home`, `#/history`, `#/stats`, `#/portfolio`), a fixed tab
 bar at the bottom, no build, charts are inline SVG. All data loads once
 (paged by 1000, the PostgREST cap) and every tab draws from it.
 
-- **Home**: the pot, the cycle, add bottles, the buy, the latest log. When the
+- **Home**: the pot, the cycle, Money Made (`profit` + `seed_profit` - expenses, plus
+  the stock gain, minus 28% tax on a positive gain; the sell fee is not counted), add bottles, the buy, the latest log. When the
   pot is under €1 and the last 14 days have a positive pace (profit, deposit
   and expense rows), it says "At The Current Pace You Reach €1 In X Days".
 - **History**: every `bottle_log` row, pending first, then grouped by buy

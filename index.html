@@ -279,6 +279,14 @@
   <div class="stats-warn" id="statsWarn"></div>
 
   <div class="card">
+    <h3>Money Made</h3>
+    <div class="kv"><span>Free Bottles, After Expenses</span><b id="madeBottles">–</b></div>
+    <div class="kv"><span>Stock Gain</span><b id="madeGain">–</b></div>
+    <div class="kv"><span>Tax If Sold Now (28%)</span><b id="madeTax">–</b></div>
+    <div class="kv total"><span>Total</span><b id="madeTotal">–</b></div>
+  </div>
+
+  <div class="card">
     <h3>Add Bottles</h3>
     <div class="source-grid">
       <button class="source-btn active" type="button" data-source="profit">Profit<small>Found Or Scam</small></button>
@@ -598,6 +606,23 @@ async function fetchSharePriceEUR(){
   return { eur: json.eur, source: json.source };
 }
 
+// Money actually made: bottles that cost no deposit (minus expenses) plus the
+// stock gain, minus the capital gains tax a sale today would owe.
+const TAX_RATE = 0.28;
+function renderMoneyMade(gainC){
+  const bottlesC = rows.filter(r => r.source === 'profit' || r.source === 'seed_profit' || r.source === 'expense').reduce((s, r) => s + toC(r.value), 0);
+  const taxC = gainC == null ? null : Math.round(Math.max(0, gainC) * TAX_RATE);
+  const put = (id, c) => {
+    const el = document.getElementById(id);
+    el.textContent = c == null ? '–' : fmtC(c);
+    el.className = c == null || c === 0 ? '' : c > 0 ? 'pos' : 'neg';
+  };
+  put('madeBottles', bottlesC);
+  put('madeGain', gainC);
+  put('madeTax', taxC == null ? null : -taxC || 0);
+  put('madeTotal', gainC == null ? null : bottlesC + gainC - taxC);
+}
+
 // Delta and avg cost use only the buys that have shares: a buy without them
 // has no cost basis to compare against the price today.
 function renderSharePrice(costOfSharedBuys, sharesHeld, buysWithoutShares){
@@ -618,6 +643,8 @@ function renderSharePrice(costOfSharedBuys, sharesHeld, buysWithoutShares){
     portfolioGain.textContent = '–';
     portfolioGain.className = 'portfolio-value';
     portfolioGainPct.textContent = '';
+    // with no shares held there is nothing to sell; with no price the gain is unknown
+    renderMoneyMade(sharesHeld > 0 ? (value == null ? null : toC(value) - toC(costOfSharedBuys)) : 0);
     if(value == null || costOfSharedBuys <= 0) return;
 
     const gain = value - costOfSharedBuys;
