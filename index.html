@@ -282,7 +282,8 @@
 
   <details class="card made">
     <summary>Money Made</summary>
-    <div class="kv"><span>Free Bottles, After Expenses</span><b id="madeBottles">–</b></div>
+    <div class="kv"><span>Free Bottles</span><b id="madeBottles">–</b></div>
+    <div class="kv"><span>Expenses</span><b id="madeExpenses">–</b></div>
     <div class="kv"><span>Stock Gain</span><b id="madeGain">–</b></div>
     <div class="kv"><span>Tax If Sold Now (28%)</span><b id="madeTax">–</b></div>
     <div class="kv total"><span>Total</span><b id="madeTotal">–</b></div>
@@ -612,7 +613,9 @@ async function fetchSharePriceEUR(){
 // stock gain, minus the capital gains tax a sale today would owe.
 const TAX_RATE = 0.28;
 function renderMoneyMade(gainC){
-  const bottlesC = rows.filter(r => r.source === 'profit' || r.source === 'seed_profit' || r.source === 'expense').reduce((s, r) => s + toC(r.value), 0);
+  const sumOf = (...src) => rows.filter(r => src.includes(r.source)).reduce((s, r) => s + toC(r.value), 0);
+  const bottlesC = sumOf('profit', 'seed_profit');
+  const expensesC = sumOf('expense'); // stored negative
   const taxC = gainC == null ? null : Math.round(Math.max(0, gainC) * TAX_RATE);
   const put = (id, c) => {
     const el = document.getElementById(id);
@@ -620,9 +623,10 @@ function renderMoneyMade(gainC){
     el.className = c == null || c === 0 ? '' : c > 0 ? 'pos' : 'neg';
   };
   put('madeBottles', bottlesC);
+  put('madeExpenses', expensesC);
   put('madeGain', gainC);
   put('madeTax', taxC == null ? null : -taxC || 0);
-  put('madeTotal', gainC == null ? null : bottlesC + gainC - taxC);
+  put('madeTotal', gainC == null ? null : bottlesC + expensesC + gainC - taxC);
 }
 
 // Delta and avg cost use only the buys that have shares: a buy without them
