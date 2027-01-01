@@ -63,6 +63,8 @@
   .cycle-days{font-family:'Martian Mono',monospace;font-size:10px;color:var(--ink-dim);font-variant-numeric:tabular-nums;}
 
   .card{margin-top:24px;background:var(--tape);border:1px solid var(--rule);border-radius:10px;padding:16px;}
+  .made summary{cursor:pointer;font-size:12px;color:var(--ink-dim);font-weight:600;}
+  .made[open] summary{margin-bottom:12px;}
   .card h3{margin:0 0 12px;font-size:12px;color:var(--ink-dim);font-weight:600;}
 
   .source-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;}
@@ -278,13 +280,13 @@
   <div class="price-debug" id="sharePriceDebug"></div>
   <div class="stats-warn" id="statsWarn"></div>
 
-  <div class="card">
-    <h3>Money Made</h3>
+  <details class="card made">
+    <summary>Money Made</summary>
     <div class="kv"><span>Free Bottles, After Expenses</span><b id="madeBottles">–</b></div>
     <div class="kv"><span>Stock Gain</span><b id="madeGain">–</b></div>
     <div class="kv"><span>Tax If Sold Now (28%)</span><b id="madeTax">–</b></div>
     <div class="kv total"><span>Total</span><b id="madeTotal">–</b></div>
-  </div>
+  </details>
 
   <div class="card">
     <h3>Add Bottles</h3>
